@@ -1,7 +1,10 @@
 "use client";
 
 import { useState, useMemo, useEffect } from "react";
-import { calculateMinSalePriceWithLoans } from "@/lib/calculator";
+import {
+  calculateMinSalePriceWithLoans,
+  calculateSaleProceeds,
+} from "@/lib/calculator";
 import { T, DEFAULT_LOAN, DEFAULT_VALUES } from "@/lib/config";
 
 const inputClass =
@@ -16,6 +19,12 @@ function formatEuro(value) {
     currency: "EUR",
     maximumFractionDigits: 0,
   }).format(value);
+}
+
+// Deducted amounts read as "- 1 234 €", but a zero deduction stays plain "0 €".
+function formatDeduction(value) {
+  if (!value || Math.round(value) === 0) return formatEuro(0);
+  return `- ${formatEuro(value)}`;
 }
 
 function SectionHeader({ label }) {
@@ -124,6 +133,104 @@ function ResultPanel({ result, t }) {
   );
 }
 
+function SaleSimulatorCard({ result, salePrice, outcome, onChange, onUseBreakEven, t }) {
+  // Compare on displayed (whole euro) values so a rounding cent doesn't read as a loss.
+  const roundedGain = outcome ? Math.round(outcome.netGain) : 0;
+  const isShortfall = outcome ? outcome.netProceeds < 0 : false;
+
+  return (
+    <div className="rounded-xl border border-zinc-800 bg-zinc-900/60 p-5">
+      <SectionHeader label={t.ifISellAt} />
+
+      <label className="block">
+        <span className={labelClass}>{t.salePriceLabel}</span>
+        <input
+          type="number"
+          min="0"
+          step="1000"
+          value={salePrice ?? ""}
+          onChange={onChange}
+          placeholder={result ? String(Math.round(result.minSalePrice)) : ""}
+          className={inputClass}
+        />
+      </label>
+
+      {result && (
+        <button
+          type="button"
+          onClick={onUseBreakEven}
+          className="mt-2 rounded-lg border border-zinc-700 bg-zinc-800 px-3 py-1 text-xs font-medium text-zinc-300 transition hover:border-indigo-500/50 hover:bg-zinc-700 hover:text-white"
+        >
+          {t.useBreakEven}
+        </button>
+      )}
+
+      {!outcome ? (
+        <p className="mt-4 text-sm text-zinc-500">{t.saleHint}</p>
+      ) : (
+        <div className="mt-4 space-y-4">
+          <div
+            className={`rounded-xl p-4 ring-1 ${
+              isShortfall
+                ? "bg-gradient-to-br from-rose-500/10 to-orange-500/10 ring-rose-500/20"
+                : "bg-gradient-to-br from-emerald-500/10 to-teal-500/10 ring-emerald-500/20"
+            }`}
+          >
+            <p
+              className={`text-xs font-medium uppercase tracking-wider ${
+                isShortfall ? "text-rose-400" : "text-emerald-400"
+              }`}
+            >
+              {t.inYourAccount}
+            </p>
+            <p className="mt-1 text-3xl font-bold tracking-tight tabular-nums text-white">
+              {formatEuro(outcome.netProceeds)}
+            </p>
+            {isShortfall && (
+              <p className="mt-1 text-xs text-rose-300">
+                {t.saleShortfall(formatEuro(-outcome.netProceeds))}
+              </p>
+            )}
+          </div>
+
+          <div className="space-y-0.5">
+            <StatRow label={t.salePriceLabel} value={formatEuro(salePrice)} />
+            <StatRow label={t.agentFees} value={formatDeduction(outcome.agentFees)} />
+            <StatRow
+              label={t.remainingMortgage}
+              value={formatDeduction(result.remainingLoan)}
+            />
+            <div className="border-t border-zinc-800 pt-1.5">
+              <StatRow label={t.inYourAccount} value={formatEuro(outcome.netProceeds)} />
+            </div>
+          </div>
+
+          <div className="space-y-2 border-t border-zinc-800 pt-4">
+            <StatRow label={t.cashPutIn} value={formatEuro(outcome.cashPutIn)} />
+            <span
+              className={`inline-block rounded-lg px-2.5 py-1 text-xs font-semibold ${
+                roundedGain === 0
+                  ? "bg-zinc-500/10 text-zinc-400"
+                  : roundedGain > 0
+                    ? "bg-emerald-500/10 text-emerald-400"
+                    : "bg-rose-500/10 text-rose-400"
+              }`}
+            >
+              {roundedGain === 0
+                ? t.atBreakEven
+                : roundedGain > 0
+                  ? t.gainVsBreakEven(formatEuro(roundedGain))
+                  : t.lossVsBreakEven(formatEuro(-roundedGain))}
+            </span>
+          </div>
+
+          <p className="text-[11px] leading-snug text-zinc-500">{t.saleDisclaimer}</p>
+        </div>
+      )}
+    </div>
+  );
+}
+
 export default function Home() {
   const [lang, setLang] = useState(() => {
     try {
@@ -227,6 +334,24 @@ export default function Home() {
     );
   }, [values]);
 
+  const saleOutcome = useMemo(() => {
+    const { salePrice, agentFeeRate } = values;
+    if (!result) return null;
+    if (typeof salePrice !== "number" || !(salePrice > 0)) return null;
+
+    return calculateSaleProceeds(
+      salePrice,
+      result.remainingLoan,
+      agentFeeRate ?? 5,
+      result.totalInvested
+    );
+  }, [values, result]);
+
+  const useBreakEvenPrice = () => {
+    if (!result) return;
+    setValues((prev) => ({ ...prev, salePrice: Math.round(result.minSalePrice) }));
+  };
+
   const maxYearsOwned = useMemo(() => {
     const durations = values.loans
       ?.map((l) => (typeof l.durationYears === "number" ? l.durationYears : 0))
@@ -235,7 +360,7 @@ export default function Home() {
   }, [values.loans]);
 
   return (
-    <div className="min-h-screen bg-zinc-950 font-sans text-zinc-100 flex flex-col">
+    <div className="flex flex-1 flex-col bg-zinc-950 font-sans text-zinc-100">
       <main className="mx-auto max-w-5xl px-4 py-8 lg:px-6 flex-1">
         <header className="mb-8 flex items-start justify-between gap-4">
           <div>
@@ -412,11 +537,19 @@ export default function Home() {
             </section>
           </form>
 
-          <aside className="w-full shrink-0 sm:sticky sm:top-8 sm:w-80">
+          <aside className="w-full shrink-0 space-y-4 sm:sticky sm:top-8 sm:w-80">
             <div className="rounded-xl border border-zinc-800 bg-zinc-900/60 p-5 sm:min-h-[300px]">
               <SectionHeader label={t.result} />
               <ResultPanel result={result} t={t} />
             </div>
+            <SaleSimulatorCard
+              result={result}
+              salePrice={values.salePrice}
+              outcome={saleOutcome}
+              onChange={update("salePrice")}
+              onUseBreakEven={useBreakEvenPrice}
+              t={t}
+            />
           </aside>
         </div>
       </main>

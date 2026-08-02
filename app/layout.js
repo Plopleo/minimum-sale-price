@@ -21,19 +21,20 @@ export default function RootLayout({ children }) {
   return (
     <html lang="fr" className="dark">
       <body
-        className={`${geistSans.variable} ${geistMono.variable} antialiased`}
+        className={`${geistSans.variable} ${geistMono.variable} antialiased flex min-h-screen flex-col bg-zinc-950`}
       >
         {children}
-        <footer className="pb-4 text-center text-xs text-zinc-600 sticky bottom-0">
+        <footer className="mt-auto border-t border-zinc-900 px-4 py-5 text-center text-xs text-zinc-600">
           Made with 🤍 and 🤖 by{" "}
           <a
             href="https://leopold.dev"
             target="_blank"
-            className="text-zinc-500 hover:text-zinc-300 transition-colors"
+            rel="noopener noreferrer"
+            className="text-zinc-500 transition-colors hover:text-zinc-300"
           >
             Léopold
           </a>
-      </footer>
+        </footer>
       </body>
     </html>
   );
